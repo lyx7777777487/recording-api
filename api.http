@@ -1,0 +1,45 @@
+# VS Code REST Client。先发送 upload，再运行下面的请求。
+@base = http://127.0.0.1:8000
+@task = {{upload.response.body.$.task_id}}
+@recording = {{upload.response.body.$.recording_id}}
+
+### 健康检查
+GET {{base}}/health
+
+### 首次创建返回 202。同一幂等键重复发送返回 200，创建新任务时换键或删掉该请求头。
+# @name upload
+POST {{base}}/v1/recordings
+Idempotency-Key: meeting-001
+Content-Type: multipart/form-data; boundary=AudioBoundary
+
+--AudioBoundary
+Content-Disposition: form-data; name="file"; filename="sample.wav"
+Content-Type: audio/wav
+
+< ./examples/sample.wav
+--AudioBoundary--
+
+### 任务状态
+GET {{base}}/v1/tasks/{{task}}
+
+### 分页列表
+GET {{base}}/v1/recordings?page=1&page_size=10
+
+### 录音详情
+GET {{base}}/v1/recordings/{{recording}}
+
+### 流式摘要。部分客户端在结束时一次显示，实时观察可用 README 中的 curl -N。
+GET {{base}}/v1/recordings/{{recording}}/summary/stream
+Accept: text/event-stream
+
+### 仅失败时可重试，否则应为 409
+POST {{base}}/v1/tasks/{{task}}/retry
+
+### 非法分页，应为 400
+GET {{base}}/v1/recordings?page_size=101
+
+### 删除本次示例数据
+DELETE {{base}}/v1/recordings/{{recording}}
+
+### 删除后应为 404
+GET {{base}}/v1/tasks/{{task}}

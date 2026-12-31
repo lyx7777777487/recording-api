@@ -9,7 +9,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Path("data")
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = Field("qwen2.5:1.5b", min_length=1)
+    ollama_model: str = Field("qwen3.5:9b", min_length=1)
     llm_timeout: float = Field(120, gt=0)
 
     concurrency: int = Field(3, ge=1, le=16)
