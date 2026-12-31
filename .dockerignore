@@ -1,0 +1,6 @@
+**
+!requirements.txt
+!app/
+app/**
+!app/*.py
+!app/schema.sql
