@@ -9,6 +9,7 @@ from .config import Settings
 from .llm import Summary, SummaryError
 from .queue import Job, TaskQueue
 from .store import log
+from .stream import Streams
 
 Transcribe = Callable[[Path], Awaitable[str]]
 Summarize = Callable[[str, Callable[[str], None]], Awaitable[Summary]]
@@ -50,8 +51,7 @@ class WorkerPool:
         self.transcribe = transcribe
         self.summarize = summarize
         self.active: dict[str, asyncio.Task] = {}
-        # 每次摘要使用独立列表，SSE 只读取当前尝试的增量，不触发新的推理。
-        self.fragments: dict[str, list[str]] = {}
+        self.streams = Streams()
 
     async def run(self) -> None:
         while True:
@@ -90,10 +90,9 @@ class WorkerPool:
                 await self.fail(job, "asr_failed", "音频转写失败")
                 return
         else:
-            parts: list[str] = []
-            self.fragments[job.recording_id] = parts
             try:
-                summary = await self.summarize(job.transcript, parts.append)
+                with self.streams.generation(job.recording_id) as send:
+                    summary = await self.summarize(job.transcript, send)
                 result = summary.model_dump_json()
             except SummaryError as exc:
                 await self.fail(job, exc.code, str(exc))
@@ -102,9 +101,6 @@ class WorkerPool:
                 log.exception("task_id=%s summary failed", job.task_id)
                 await self.fail(job, "llm_error", "生成摘要时发生异常")
                 return
-            finally:
-                if self.fragments.get(job.recording_id) is parts:
-                    self.fragments.pop(job.recording_id)
         await database_call(self.queue.advance, job, result)
 
     async def fail(self, job: Job, code: str, message: str) -> None:

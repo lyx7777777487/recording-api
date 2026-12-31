@@ -209,3 +209,13 @@ def test_size_limit_counts_file_bytes_only(client, tmp_path):
         audio.seek(0)
         assert_error(upload(client, content=audio), 413)
     assert client.get("/v1/recordings").json()["total"] == 1
+
+
+def test_stream_finished_recording_and_missing(client):
+    job = upload(client).json()
+    wait_for_status(client, job["task_id"], "done")
+    url = f"/v1/recordings/{job['recording_id']}/summary/stream"
+    response = client.get(url)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: done" in response.text and SUMMARY.summary in response.text
+    assert_error(client.get("/v1/recordings/missing/summary/stream"), 404)

@@ -5,7 +5,7 @@ from typing import Annotated
 import httpx
 from fastapi import FastAPI, Header, Query, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from filelock import FileLock
 from starlette.exceptions import HTTPException
 
@@ -140,6 +140,20 @@ def create_app(
     @api.get("/v1/recordings/{recording_id}", response_model=Detail, summary="查看转写与摘要")
     def detail(recording_id: str):
         return store.detail(recording_id)
+
+    @api.get(
+        "/v1/recordings/{recording_id}/summary/stream",
+        response_class=StreamingResponse,
+        responses={200: {"content": {"text/event-stream": {}}}},
+        summary="订阅真实摘要增量（SSE）",
+    )
+    async def stream(recording_id: str):
+        await asyncio.to_thread(store.detail, recording_id)  # 发出 SSE 响应头之前确定是否 404
+        return StreamingResponse(
+            api.state.pool.streams.listen(store, recording_id),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     @api.delete("/v1/recordings/{recording_id}", status_code=204, summary="删除录音、文件和任务")
     async def delete(recording_id: str):
