@@ -23,6 +23,10 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
+def errors(*statuses: int) -> dict:
+    return {code: {"model": ErrorResponse} for code in statuses}
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -64,7 +68,7 @@ def create_app(
         title="录音转写与智能摘要",
         version="1.0.0",
         lifespan=lifespan,
-        responses={code: {"model": ErrorResponse} for code in (400, 404, 409, 413, 500)},
+        responses={**errors(500), "4XX": {"model": ErrorResponse, "description": "请求错误"}},
     )
 
     @api.exception_handler(ServiceError)
@@ -88,7 +92,7 @@ def create_app(
         log.exception("request failed: %s %s", request.method, request.url.path)
         return error_response(500, "internal_error", "服务内部错误")
 
-    @api.get("/health", summary="检查 API 和后台工作协程")
+    @api.get("/health", responses=errors(503), summary="检查 API 和后台工作协程")
     async def health():
         if any(worker.done() for worker in api.state.workers):
             raise ServiceError(503, "worker_unavailable", "后台工作协程异常退出")
@@ -98,7 +102,7 @@ def create_app(
         "/v1/recordings",
         status_code=202,
         response_model=Receipt,
-        responses={200: {"model": Receipt, "description": "幂等重放"}},
+        responses={200: {"model": Receipt, "description": "幂等重放"}, **errors(400, 409, 413)},
         summary="上传录音",
     )
     def upload(
@@ -117,7 +121,12 @@ def create_app(
             response.status_code = 200
         return receipt
 
-    @api.get("/v1/tasks/{task_id}", response_model=Task, summary="查询处理阶段和错误")
+    @api.get(
+        "/v1/tasks/{task_id}",
+        response_model=Task,
+        responses=errors(404),
+        summary="查询处理阶段和错误",
+    )
     def task(task_id: str):
         return store.task(task_id)
 
@@ -125,26 +134,34 @@ def create_app(
         "/v1/tasks/{task_id}/retry",
         status_code=202,
         response_model=Receipt,
+        responses=errors(404, 409),
         summary="重试失败的任务",
     )
     def retry(task_id: str):
         return queue.retry(task_id)
 
-    @api.get("/v1/recordings", response_model=Page, summary="按创建时间倒序分页")
+    @api.get(
+        "/v1/recordings", response_model=Page, responses=errors(400), summary="按创建时间倒序分页"
+    )
     def recordings(
         page: Annotated[int, Query(ge=1, le=2**31 - 1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     ):
         return store.page(page, page_size)
 
-    @api.get("/v1/recordings/{recording_id}", response_model=Detail, summary="查看转写与摘要")
+    @api.get(
+        "/v1/recordings/{recording_id}",
+        response_model=Detail,
+        responses=errors(404),
+        summary="查看转写与摘要",
+    )
     def detail(recording_id: str):
         return store.detail(recording_id)
 
     @api.get(
         "/v1/recordings/{recording_id}/summary/stream",
         response_class=StreamingResponse,
-        responses={200: {"content": {"text/event-stream": {}}}},
+        responses={200: {"content": {"text/event-stream": {}}}, **errors(404)},
         summary="订阅真实摘要增量（SSE）",
     )
     async def stream(recording_id: str):
@@ -155,7 +172,12 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
-    @api.delete("/v1/recordings/{recording_id}", status_code=204, summary="删除录音、文件和任务")
+    @api.delete(
+        "/v1/recordings/{recording_id}",
+        status_code=204,
+        responses=errors(404),
+        summary="删除录音、文件和任务",
+    )
     async def delete(recording_id: str):
         task_id = await asyncio.to_thread(store.delete, recording_id)
         api.state.pool.cancel(task_id)

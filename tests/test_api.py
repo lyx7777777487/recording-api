@@ -219,3 +219,20 @@ def test_stream_finished_recording_and_missing(client):
     assert response.headers["content-type"].startswith("text/event-stream")
     assert "event: done" in response.text and SUMMARY.summary in response.text
     assert_error(client.get("/v1/recordings/missing/summary/stream"), 404)
+
+
+@pytest.mark.parametrize("key", [" ", "a" * 129])
+def test_invalid_idempotency_key(client, key):
+    assert_error(upload(client, headers={"Idempotency-Key": key}), 400)
+    assert client.get("/v1/recordings").json()["total"] == 0
+
+
+def test_openapi_matches_error_contract(client):
+    paths = client.get("/openapi.json").json()["paths"]
+    upload_responses = paths["/v1/recordings"]["post"]["responses"]
+    assert {"200", "202", "400", "409", "413"} <= upload_responses.keys()
+    assert "422" not in upload_responses
+    stream = paths["/v1/recordings/{recording_id}/summary/stream"]["get"]
+    assert "text/event-stream" in stream["responses"]["200"]["content"]
+    assert_error(client.get("/v1/unknown"), 404)
+    assert_error(client.put("/v1/recordings"), 405)

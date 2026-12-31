@@ -23,7 +23,8 @@ def run(client: httpx.Client, keep: bool) -> None:
     task = f"/v1/tasks/{receipt['task_id']}"
     replay = client.post("/v1/recordings", headers=headers, files=files).raise_for_status()
     assert replay.status_code == 200 and replay.json()["task_id"] == receipt["task_id"]
-    assert client.get("/v1/recordings?page=1&page_size=5").raise_for_status().json()["total"] >= 1
+    page = client.get("/v1/recordings?page=1&page_size=5").raise_for_status().json()
+    assert page["total"] >= 1
 
     final = None
     with client.stream("GET", url + "/summary/stream") as stream:
@@ -45,14 +46,16 @@ def run(client: httpx.Client, keep: bool) -> None:
                     print(data["status"], flush=True)
 
     detail = client.get(url).raise_for_status().json()
-    assert client.get(task).raise_for_status().json()["status"] == "done"
+    status = client.get(task).raise_for_status().json()["status"]
+    assert status == "done"
     assert detail["transcript"] and final and final == detail["summary"]
     print(f"\n总耗时 {time.monotonic() - start:.1f} 秒，流式结果与详情一致。")
     print("转写内容", detail["transcript"])
     print("最终摘要", json.dumps(final, indent=2, ensure_ascii=False))
     if not keep:
-        assert client.delete(url).status_code == 204
-        assert client.get(task).status_code == 404
+        deletion = client.delete(url).raise_for_status()
+        missing = client.get(task)
+        assert deletion.status_code == 204 and missing.status_code == 404
         print("已清理示例录音与关联任务。")
 
 

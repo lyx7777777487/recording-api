@@ -12,7 +12,7 @@ from app.main import create_app
 from app.queue import TaskQueue
 from app.storage import stage_upload
 from app.store import Store
-from app.worker import MockASR, WorkerPool
+from app.worker import ASRError, MockASR, WorkerPool
 
 SUMMARY = Summary(summary="上线前完成测试。", key_points=["发布计划"], todos=["测试"])
 
@@ -33,9 +33,9 @@ async def test_mock_asr_defaults(tmp_path, monkeypatch, n, fails):
     monkeypatch.setattr("app.worker.random.random", lambda: n)
     audio = tmp_path / "sample.wav"
     audio.touch()
-    asr = MockASR(Settings(_env_file=None, asr_failure_rate=0.2).asr_failure_rate)
+    asr = MockASR(failure_rate=0.2)
     if fails:
-        with pytest.raises(RuntimeError):
+        with pytest.raises(ASRError):
             await asr(audio)
     else:
         assert await asr(audio)

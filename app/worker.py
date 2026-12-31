@@ -15,6 +15,10 @@ Transcribe = Callable[[Path], Awaitable[str]]
 Summarize = Callable[[str, Callable[[str], None]], Awaitable[Summary]]
 
 
+class ASRError(Exception):
+    pass
+
+
 @dataclass
 class MockASR:
     failure_rate: float
@@ -22,9 +26,9 @@ class MockASR:
     async def __call__(self, path: Path) -> str:
         await asyncio.sleep(random.uniform(5, 15))
         if not await asyncio.to_thread(path.is_file):
-            raise FileNotFoundError
+            raise ASRError("找不到录音文件")
         if random.random() < self.failure_rate:
-            raise RuntimeError("模拟转写失败")
+            raise ASRError("模拟转写失败")
         return (
             "今天的周会决定将录音检索功能推迟到下周三上线，先解决长录音上传中断的问题。"
             "小林在周五前补齐断点续传测试，小陈下周一整理测试报告。"
@@ -85,6 +89,9 @@ class WorkerPool:
         if job.stage == "transcribing":
             try:
                 result = await self.transcribe(job.path)
+            except ASRError as exc:
+                await self.fail(job, "asr_failed", str(exc))
+                return
             except Exception:
                 log.exception("task_id=%s transcription failed", job.task_id)
                 await self.fail(job, "asr_failed", "音频转写失败")
