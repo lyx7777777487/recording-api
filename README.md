@@ -4,6 +4,18 @@
 
 **转写使用 Mock，摘要使用真实模型。** Mock 每次等待 5–15 秒，有 20% 概率失败，成功时返回固定的中文周会记录。上传不同录音仍会得到同一段转写。模型不可用时，任务会按策略重试或失败，服务不会填入预制摘要。
 
+## 项目导航
+
+| 目的 | 入口 |
+| --- | --- |
+| 启动服务 | [本机启动脚本](start.sh) · [容器编排](compose.yaml) · [环境变量示例](.env.example) |
+| 调试接口 | [HTTP 请求集](api.http) · [OpenAPI 3.1 定义](docs/openapi.json) |
+| 复现一次完整处理 | [演示脚本](examples/demo.py) · [静音样本](examples/sample.wav) |
+| 阅读实现 | [接口](app/main.py) · [任务队列](app/queue.py) · [后台处理](app/worker.py) · [模型调用](app/llm.py) · [建表 SQL](app/schema.sql) |
+| 核对功能 | [验收步骤与测试清单](docs/acceptance.md) · [自动化测试](tests/) |
+
+解压后在 `recording-api/` 根目录执行命令。可用 `git log --oneline --reverse` 查看从初始化到交付的提交记录。
+
 ## 在本机运行
 
 准备 Python 3.11+（含 venv）、Bash、curl 和 Ollama。本机默认使用已安装的 `qwen3.5:9b`。在仓库根目录运行以下命令。
@@ -36,7 +48,7 @@ docker compose up --build
 
 ### 配置
 
-应用读取环境变量和可选的 [环境文件](.env.example)，进程环境变量优先。默认无需复制配置。要手动启动已有环境，可在 Ollama 就绪后运行 `.venv/bin/python -m uvicorn app.main:app --workers 1`。
+应用读取环境变量和可选的 `.env`，进程环境变量优先。如需本地配置，可复制 [.env.example](.env.example) 为 `.env`。默认无需复制。要手动启动已有环境，可在 Ollama 就绪后运行 `.venv/bin/python -m uvicorn app.main:app --workers 1`。
 
 | 变量 | 本机默认值 | 说明 |
 | --- | --- | --- |
@@ -57,16 +69,16 @@ docker compose up --build
 | --- | --- |
 | `POST /v1/recordings` | 接收 multipart 表单的 `file`，新建成功返回 202 |
 | `GET /v1/tasks/{task_id}` | 返回当前阶段、执行轮次、重试次数、下次调度时间和最近错误 |
-| `GET /v1/recordings?page=1&page_size=20` | 返回 `items、total、page、page_size`，按创建时间倒序，单页 1–100 条 |
+| `GET /v1/recordings?page=1&page_size=20` | 返回 `items`、`total`、`page`、`page_size`，按创建时间倒序，单页 1–100 条 |
 | `GET /v1/recordings/{id}` | 返回文件元数据、最新任务状态、转写与结构化摘要。尚未生成的字段为 null |
 | `POST /v1/tasks/{task_id}/retry` | 仅 `failed` 可手动重试，成功返回 202，保留原 ID |
 | `DELETE /v1/recordings/{id}` | 删除文件、录音和关联任务，成功返回 204 |
 | `GET /v1/recordings/{id}/summary/stream` | 以 SSE 订阅已有任务，任务终止后关闭连接 |
 | `GET /health` | 检查 API 和后台工作协程是否存活，不触发推理 |
 
-**文件校验** 接受非空的 wav、mp3、m4a、aac，扩展名忽略大小写。按文件实际字节数限制在 50 MiB 以内，含 52,428,800 字节，不计 multipart 边界。原文件名仅作展示，磁盘路径由服务端 UUID 和后缀生成。
+**文件校验**　接受非空的 wav、mp3、m4a、aac，扩展名忽略大小写。按文件实际字节数限制在 50 MiB 以内，含 52,428,800 字节，不计 multipart 边界。原文件名仅作展示，磁盘路径由服务端 UUID 和后缀生成。
 
-**上传幂等** 可选请求头 `Idempotency-Key` 最长 128 个字符。相同键和文件内容返回 200 及原任务的当前状态。相同键对应不同内容返回 409。不传键时每次新建，删除录音会释放对应键。
+**上传幂等**　可选请求头 `Idempotency-Key` 最长 128 个字符。相同键和文件内容返回 200 及原任务的当前状态。相同键对应不同内容返回 409。不传键时每次新建，删除录音会释放对应键。
 
 ```bash
 curl -F 'file=@examples/sample.wav' -H 'Idempotency-Key: meeting-001' \
@@ -87,13 +99,13 @@ curl -F 'file=@examples/sample.wav' -H 'Idempotency-Key: meeting-001' \
 }
 ```
 
-**错误约定** 参数、空文件或扩展名错误返回 400，资源不存在返回 404，状态或幂等键冲突返回 409，文件过大返回 413。后台处理失败时，查询本身仍返回 200，通过 `status` 与 `error` 判断处理结果。
+**错误约定**　参数、空文件或扩展名错误返回 400，资源不存在返回 404，状态或幂等键冲突返回 409，文件过大返回 413。后台处理失败时，查询本身仍返回 200，通过 `status` 与 `error` 判断处理结果。
 
 ```json
 {"error":{"code":"not_failed","message":"只有失败的任务可以重试"}}
 ```
 
-**实时订阅** 将下方 ID 换成上传返回的 `recording_id`。可在转写阶段提前连接。
+**实时订阅**　将下方 ID 换成上传返回的 `recording_id`。可在转写阶段提前连接。
 
 ```bash
 curl -N http://127.0.0.1:8000/v1/recordings/RECORDING_ID/summary/stream
