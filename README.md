@@ -1,5 +1,7 @@
 # 录音转写与智能摘要 API
 
+[GitHub 仓库](https://github.com/lyx7777777487/recording-api) · [完整提交历史](https://github.com/lyx7777777487/recording-api/commits/main/) · [验收步骤](docs/acceptance.md)
+
 客户端上传一段音频后立即拿到录音 ID 和任务 ID。后台模拟语音转写，再调用本地 Ollama 生成一句话摘要、要点和待办。客户端可以轮询，也可以订阅摘要的实时增量。
 
 **转写使用 Mock，摘要使用真实模型。** Mock 每次等待 5–15 秒，有 20% 概率失败，成功时返回固定的中文周会记录。上传不同录音仍会得到同一段转写。模型不可用时，任务会按策略重试或失败，服务不会填入预制摘要。
@@ -14,7 +16,7 @@
 | 阅读实现 | [接口](app/main.py) · [任务队列](app/queue.py) · [后台处理](app/worker.py) · [模型调用](app/llm.py) · [建表 SQL](app/schema.sql) |
 | 核对功能 | [验收步骤与测试清单](docs/acceptance.md) · [自动化测试](tests/) |
 
-解压后在 `recording-api/` 根目录执行命令。可用 `git log --oneline --reverse` 查看从初始化到交付的提交记录。
+解压提交包或克隆仓库后，在 `recording-api/` 根目录执行命令。提交包内保留了 Git 历史，可离线执行 `git log --oneline --reverse` 查看提交记录。
 
 ## 在本机运行
 
